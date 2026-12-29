@@ -25,13 +25,15 @@
 
   const I18N = {
     en: {
-      title: "🅿️ Parking Layout · TKGM",
+      collapse: "Collapse panel", expand: "Expand panel",
+      changed: "Settings changed. Compute again to update the layout.",
+      title: "Parking Layout · TKGM",
       source: "Uses only the parcel selected on this TKGM page. Processing stays in your browser.",
       useSelected: "Use Selected Parcel",
       compute: "Compute Layout",
       clear: "Clear Layout",
       stallW: "Stall width (m)", stallD: "Stall depth (m)", aisle: "Aisle (m)", angleStep: "Angle step (°)",
-      btb: "Back-to-back double", oneway: "One-way lane (3.5 m)", fillEmpty: "Fill empty areas",
+      btb: "Park on both sides of the aisle", oneway: "One-way lane (3.5 m)", fillEmpty: "Fill empty areas",
       waitingBridge: "Connecting to the TKGM map…",
       noSelection: "Select a parcel on the TKGM map, then click “Use Selected Parcel”.",
       selected: (label, vertices, area) => `${label} · ${vertices} vertices · approx. ${area} m²`,
@@ -55,13 +57,15 @@
       parcelFallback: "Selected parcel",
     },
     tr: {
-      title: "🅿️ Otopark Yerleşimi · TKGM",
+      collapse: "Paneli küçült", expand: "Paneli genişlet",
+      changed: "Ayarlar değişti. Yerleşimi yeniden hesaplayın.",
+      title: "Otopark Yerleşimi · TKGM",
       source: "Yalnız bu TKGM sayfasında seçtiğiniz parsel kullanılır. İşlem tarayıcınızda kalır.",
       useSelected: "Seçili Parseli Kullan",
       compute: "Yerleşimi Hesapla",
       clear: "Yerleşimi Temizle",
-      stallW: "Park genişlik (m)", stallD: "Park derinlik (m)", aisle: "Koridor (m)", angleStep: "Açı adımı (°)",
-      btb: "Sırt sırta çift park", oneway: "Tek şerit yol (3.5 m)", fillEmpty: "Boş alanları doldur",
+      stallW: "Park genişliği (m)", stallD: "Park derinliği (m)", aisle: "Koridor (m)", angleStep: "Açı adımı (°)",
+      btb: "Koridorun iki tarafına park", oneway: "Tek yönlü yol (3,5 m)", fillEmpty: "Boş alanları doldur",
       waitingBridge: "TKGM haritasına bağlanılıyor…",
       noSelection: "TKGM haritasından bir parsel seçin, sonra “Seçili Parseli Kullan”a basın.",
       selected: (label, vertices, area) => `${label} · ${vertices} köşe · yaklaşık ${area} m²`,
@@ -90,33 +94,24 @@
     return typeof value === "function" ? value(...args) : value;
   };
 
-  const panel = document.createElement("div");
-  panel.id = "opl-panel";
-  panel.className = "opl-tkgm";
-  panel.innerHTML = `
-    <div class="opl-head">
-      <h1 data-i18n="title"></h1>
-      <button id="opl-lang" class="opl-lang" type="button"></button>
-    </div>
+  const { panel, $, localize, readOptions, renderResult } = createPlannerPanel({
+    t,
+    source: `
     <div class="opl-source" data-i18n="source"></div>
     <button id="opl-use-selected" class="opl-wide opl-secondary" type="button" data-i18n="useSelected"></button>
     <div id="opl-selected" class="opl-selected"></div>
-    <div class="opl-fields">
-      <label><span data-i18n="stallW"></span><input id="opl-sw" type="number" min="1.8" max="4" step="0.1" value="2.5"></label>
-      <label><span data-i18n="stallD"></span><input id="opl-sd" type="number" min="3.5" max="9" step="0.1" value="5.0"></label>
-      <label><span data-i18n="aisle"></span><input id="opl-aw" type="number" min="2.5" max="15" step="0.1" value="6.0"></label>
-      <label><span data-i18n="angleStep"></span><input id="opl-as" type="number" min="1" max="45" step="1" value="10"></label>
-    </div>
-    <label class="opl-check"><input id="opl-btb" type="checkbox" checked> <span data-i18n="btb"></span></label>
-    <label class="opl-check"><input id="opl-singlelane" type="checkbox"> <span data-i18n="oneway"></span></label>
-    <label class="opl-check"><input id="opl-fillempty" type="checkbox"> <span data-i18n="fillEmpty"></span></label>
-    <div class="opl-row">
-      <button id="opl-compute" type="button" data-i18n="compute" disabled></button>
-      <button id="opl-clear" class="opl-danger" type="button" data-i18n="clear"></button>
-    </div>
-    <div class="opl-result" id="opl-result" style="display:none"></div>
-    <div class="opl-status" id="opl-status" role="status"></div>
-  `;
+    `,
+    onInvalid(message) {
+      setStatus(message);
+      toast(message);
+    },
+    onChange() {
+      if (!result) return;
+      clearLayout();
+      setStatus(t("changed"));
+    },
+  });
+  panel.className = "opl-tkgm";
   document.body.appendChild(panel);
 
   function enforcePanelVisibility() {
@@ -195,42 +190,11 @@
     }, 2800);
   }
 
-  const $ = (selector) => panel.querySelector(selector);
   const selectedElement = $("#opl-selected");
   const statusElement = $("#opl-status");
   const resultElement = $("#opl-result");
   const computeButton = $("#opl-compute");
   const setStatus = (message) => { statusElement.textContent = message; };
-
-  const INPUT_SPECS = [
-    { selector: "#opl-sw", key: "stallWidthM", label: "stallW", min: 1.8, max: 4 },
-    { selector: "#opl-sd", key: "stallDepthM", label: "stallD", min: 3.5, max: 9 },
-    { selector: "#opl-aw", key: "aisleWidthM", label: "aisle", min: 2.5, max: 15 },
-    { selector: "#opl-as", key: "angleStepDeg", label: "angleStep", min: 1, max: 45 },
-  ];
-
-  function readOptions() {
-    const values = {};
-    for (const spec of INPUT_SPECS) {
-      const input = $(spec.selector);
-      const value = Number(input.value);
-      const valid = Number.isFinite(value) && value >= spec.min && value <= spec.max;
-      const message = valid ? "" : t("invalidNumber", t(spec.label), spec.min, spec.max);
-      input.setCustomValidity(message);
-      if (!valid) {
-        setStatus(message);
-        toast(message);
-        input.focus();
-        return null;
-      }
-      values[spec.key] = value;
-    }
-    if ($("#opl-singlelane").checked) values.aisleWidthM = 3.5;
-    values.backToBack = $("#opl-btb").checked;
-    values.fillEmpty = $("#opl-fillempty").checked;
-    values.gates = [];
-    return values;
-  }
 
   function postToPage(type, payload) {
     window.postMessage({ source: SOURCE, version: VERSION, direction: "TO_PAGE", type, payload: payload || null }, location.origin);
@@ -303,33 +267,6 @@
     setStatus(t("ready"));
   }
 
-  function localizeWarning(warning) {
-    if (!warning || !warning.code) return t("warningUnknown");
-    if (warning.code === "DISCONNECTED_NETWORK_PRUNED") return t("warningDisconnected", warning.stalls || 0, warning.aisles || 0);
-    if (warning.code === "OUTSIDE_POLYGON_PRUNED") return t("warningOutside", warning.stalls || 0, warning.aisles || 0);
-    return t("warningUnknown");
-  }
-
-  function renderResult() {
-    if (!result) return;
-    const metadata = result.classification;
-    const perCar = metadata.totalParking ? (result.areaM2 / metadata.totalParking).toFixed(1) : "—";
-    const warning = result.warnings.map(localizeWarning).join(" ");
-    resultElement.innerHTML = t(
-      "result",
-      metadata.totalParking,
-      metadata.accessible,
-      metadata.ev,
-      result.angleDeg,
-      result.laneM.toFixed(1),
-      result.areaM2.toFixed(0),
-      perCar,
-      result.ms,
-      warning
-    );
-    resultElement.style.display = "block";
-  }
-
   function compute() {
     if (!parcel || !projection) {
       const message = t("noSelection");
@@ -361,6 +298,7 @@
     const classification = geometryApi.classifyStalls(layout.stalls, layout.angleDeg, 1, options);
     const featureCollection = geometryApi.buildLayoutFeatureCollection(parcel, projection, layout, classification);
     if (!featureCollection) {
+      clearLayout();
       setStatus(t("renderFailed"));
       toast(t("renderFailed"));
       return;
@@ -374,10 +312,10 @@
       classification: classification.metadata,
       warnings,
     };
-    renderResult();
+    renderResult(result);
     postToPage("RENDER_LAYOUT", { featureCollection });
-    const warningText = warnings.map(localizeWarning).join(" ");
-    setStatus(`${t("computed")}${warningText ? ` ${warningText}` : ""}`);
+    setStatus(t("computed"));
+    panel.scrollTop = panel.scrollHeight;
   }
 
   function clearLayout() {
@@ -388,12 +326,9 @@
   }
 
   function applyLanguage() {
-    panel.querySelectorAll("[data-i18n]").forEach((element) => {
-      element.textContent = t(element.getAttribute("data-i18n"));
-    });
-    $("#opl-lang").textContent = lang === "en" ? "TR" : "EN";
+    localize(lang);
     updateSelectedText();
-    if (result) renderResult();
+    if (result) renderResult(result);
   }
 
   function handleBridgeMessage(event) {
@@ -421,6 +356,7 @@
       setStatus(t("bridgeChanged"));
       toast(t("bridgeChanged"));
     } else if (message.type === "RENDER_ERROR") {
+      clearLayout();
       setStatus(t("renderFailed"));
       toast(t("renderFailed"));
     }
@@ -431,7 +367,7 @@
     lang = lang === "en" ? "tr" : "en";
     try { localStorage.setItem("opl-lang", lang); } catch (error) {}
     applyLanguage();
-    setStatus(parcel ? t("ready") : bridgeReady ? t("noSelection") : t("waitingBridge"));
+    setStatus(result ? t("computed") : parcel ? t("ready") : bridgeReady ? t("noSelection") : t("waitingBridge"));
   });
   $("#opl-use-selected").addEventListener("click", function () {
     postToPage("REQUEST_SELECTION");

@@ -315,8 +315,34 @@ test('single-loaded mode searches each aisle side without duplicate-row pruning'
   const filled = computeBestLayout(polygon, 1, { ...options, fillEmpty: true });
   finiteLayout(baseline);
   finiteLayout(filled);
-  assert.equal(baseline.count, 19);
-  assert.equal(filled.count, 24);
+  // A disconnected stack can look denser before pruning. Keep all five
+  // horizontal rows in one network and check which side they serve.
+  assert.equal(baseline.count, 49);
+  assert.deepEqual(filled.stalls, baseline.stalls);
+  assert.deepEqual(filled.metadata.warnings, []);
+  const rows = baseline.aisles.filter(([a, b]) => b.x > a.x + 6);
+  assert.equal(rows.length, 5);
+  for (const stall of baseline.stalls) {
+    assert.ok(rows.some(([a, b]) => stall[0].x >= a.x - 1e-8 && stall[1].x <= b.x + 1e-8 &&
+      Math.abs(stall[2].y - a.y) < 1e-8 && stall[0].y < a.y));
+  }
+  assertAllQuadsInside(filled, polygon);
+});
+
+test('fillEmpty can join a new aisle to an existing one at an entry gate', () => {
+  const polygon = [
+    { x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 20 },
+    { x: 20, y: 20 }, { x: 20, y: 60 }, { x: 0, y: 60 },
+  ];
+  const options = { ...OPTIONS, angleStepDeg: 90, backToBack: false,
+    gates: [{ type: 'entry', point: { x: 0, y: 30 } }] };
+  const baseline = computeBestLayout(polygon, 1, options);
+  const filled = computeBestLayout(polygon, 1, { ...options, fillEmpty: true });
+  finiteLayout(baseline);
+  finiteLayout(filled);
+  assert.equal(baseline.count, 29);
+  assert.equal(filled.count, 44);
+  assert.equal(filled.metadata.connectivity.selectedBy, 'entry-gate');
   assert.ok(filled.count > baseline.count);
   assert.equal(filled.metadata.connectivity.connected, true);
   assertAllQuadsInside(filled, polygon);
@@ -359,4 +385,40 @@ test('long parcel-edge angles prevent large capacity loss between angle-step sam
   assert.ok(Math.abs(rotated.angleDeg - 3) < 1e-6 || Math.abs(rotated.angleDeg - 93) < 1e-6);
   assert.equal(rotated.metadata.connectivity.connected, true);
   assertAllQuadsInside(rotated, rotatedPolygon);
+});
+
+test('perimeter packing cannot add a second row in single-loaded mode', () => {
+  const parcel = rectangle(40, 16);
+  const single = computeBestLayout(parcel, 1, { ...OPTIONS, backToBack: false });
+  const double = computeBestLayout(parcel, 1, OPTIONS);
+  assert.equal(single.aisles.length, 1);
+  assert.equal(single.count, 16);
+  assert.equal(double.count, 32);
+  assert.equal(new Set(single.stalls.map(q => q[0].y)).size, 1);
+});
+
+test('edited roads respect the row setting and choose the usable side', () => {
+  const parcel = rectangle(60, 40);
+  const road = rotatedRoad(30, 20, 40, 6, 0);
+  const options = { ...OPTIONS, backToBack: false };
+  const single = fillBaysForAisles(parcel, 1, options, [road]);
+  assert.equal(single.count, 16);
+  assert.equal(fillBaysForAisles(parcel, 1, OPTIONS, [road]).count, 32);
+  const boundaryRoad = rotatedRoad(30, 37, 40, 6, 0);
+  const nearEdge = fillBaysForAisles(parcel, 1, options, [boundaryRoad]);
+  assert.equal(nearEdge.count, 16);
+  assert.ok(nearEdge.stalls.flat().every(p => p.y <= 34));
+});
+
+test('edited trapezoidal aisles produce rectangular stalls at the requested depth', () => {
+  const parcel = rectangle(80, 60);
+  const road = [{ x: 10, y: 20 }, { x: 70, y: 20 }, { x: 60, y: 32 }, { x: 12, y: 27 }];
+  const result = fillBaysForAisles(parcel, 1, OPTIONS, [road]);
+  finiteLayout(result);
+  assertAllQuadsInside(result, parcel);
+  for (const [a, b, c] of result.stalls) {
+    assert.ok(Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - OPTIONS.stallWidthM) < 1e-8);
+    assert.ok(Math.abs(Math.hypot(c.x - b.x, c.y - b.y) - OPTIONS.stallDepthM) < 1e-8);
+    assert.ok(Math.abs((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) < 1e-8);
+  }
 });

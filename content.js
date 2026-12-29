@@ -91,10 +91,12 @@
   // ---- Dil / i18n (varsayılan: İngilizce) ----
   const I18N = {
     en: {
-      title: "🅿️ Parking Layout (Test)",
-      vertices: "Vertices", freehand: "Freehand", finish: "Finish",
+      collapse: "Collapse panel", expand: "Expand panel",
+      changed: "Settings changed. Compute again to update the layout.",
+      title: "Parking Layout",
+      undo: "Undo point", vertices: "Vertices", freehand: "Freehand", finish: "Finish",
       stallW: "Stall width (m)", stallD: "Stall depth (m)", aisle: "Aisle (m)", angleStep: "Angle step (°)",
-      btb: "Back-to-back double", oneway: "One-way lane (3.5 m)",
+      btb: "Park on both sides of the aisle", oneway: "One-way lane (3.5 m)",
       fillEmpty: "Fill empty areas",
       compute: "Compute Layout", clear: "Clear",
       entryGate: "Entry Gate", exitGate: "Exit Gate",
@@ -114,7 +116,7 @@
       startDelRoad: "Click the gray road to delete. Esc to exit.",
       gatePlaced: (g) => `${g} gate set. You can recompute.`,
       computed: "Computed.",
-      computedConnected: "Computed. Parking spaces open onto a connected drive-aisle network.",
+      computedConnected: "All spaces connect to the aisle network.",
       roadMoved: "Road moved. 'Compute Layout' re-places stalls accordingly.",
       roadDeleted: "Road deleted. 'Compute' re-places stalls along remaining roads.",
       view3D: "3D/tilted view: returning to 2D re-aligns the layout.",
@@ -140,10 +142,12 @@
         `<b>${n}</b> total parking spaces<br>Estimated marked: ${accessible} accessible · ${ev} EV<br>Orientation: ${ang}° · Lane: ${lane} m · Area: ${area} m²<br>Efficiency: 1 car / ${per} m² · ${ms} ms${warning ? `<br>⚠ ${warning}` : ""}`,
     },
     tr: {
-      title: "🅿️ Otopark Yerleşim (Test)",
-      vertices: "Köşeli", freehand: "Serbest", finish: "Bitir",
-      stallW: "Park genişlik (m)", stallD: "Park derinlik (m)", aisle: "Koridor (m)", angleStep: "Açı adımı (°)",
-      btb: "Sırt sırta çift park", oneway: "Tek şerit yol (3.5 m)",
+      collapse: "Paneli küçült", expand: "Paneli genişlet",
+      changed: "Ayarlar değişti. Yerleşimi yeniden hesaplayın.",
+      title: "Otopark Yerleşimi",
+      undo: "Geri al", vertices: "Köşeli", freehand: "Serbest", finish: "Bitir",
+      stallW: "Park genişliği (m)", stallD: "Park derinliği (m)", aisle: "Koridor (m)", angleStep: "Açı adımı (°)",
+      btb: "Koridorun iki tarafına park", oneway: "Tek yönlü yol (3,5 m)",
       fillEmpty: "Boş alanları doldur",
       compute: "Yerleşimi Hesapla", clear: "Temizle",
       entryGate: "Giriş Kapısı", exitGate: "Çıkış Kapısı",
@@ -163,7 +167,7 @@
       startDelRoad: "Silmek istediğin gri yola tıkla. Escape ile çık.",
       gatePlaced: (g) => `${g} kapısı seçildi. Yerleşimi tekrar hesaplayabilirsin.`,
       computed: "Hesaplandı.",
-      computedConnected: "Hesaplandı. Park yerleri bağlı bir sürüş koridoru ağına açılır.",
+      computedConnected: "Tüm park yerleri yol ağına bağlı.",
       roadMoved: "Yol taşındı. 'Yerleşimi Hesapla' park yerlerini yeniden dizer.",
       roadDeleted: "Yol silindi. 'Hesapla' kalan yollara göre yeniden dizer.",
       view3D: "3B/eğik görünüm: 2B'ye dönünce yerleşim otomatik hizalanır.",
@@ -197,32 +201,20 @@
   };
 
   // ---- Panel ----
-  const panel = document.createElement("div");
-  panel.id = "opl-panel";
-  panel.innerHTML = `
-    <div class="opl-head">
-      <h1 data-i18n="title"></h1>
-      <button id="opl-lang" class="opl-lang"></button>
-    </div>
+  const { panel, $, localize, readOptions, renderResult } = createPlannerPanel({
+    t,
+    source: `
     <div class="opl-scale" id="opl-scale"></div>
     <div class="opl-row">
       <button id="opl-draw" data-i18n="vertices"></button>
       <button id="opl-freehand" data-i18n="freehand"></button>
+    </div>
+    <div class="opl-row" id="opl-point-tools" hidden>
+      <button id="opl-undo" class="opl-secondary" data-i18n="undo"></button>
       <button id="opl-finish" class="opl-secondary" data-i18n="finish"></button>
     </div>
-    <div class="opl-fields">
-      <label><span data-i18n="stallW"></span><input id="opl-sw" type="number" min="1.8" max="4" step="0.1" value="2.5"></label>
-      <label><span data-i18n="stallD"></span><input id="opl-sd" type="number" min="3.5" max="9" step="0.1" value="5.0"></label>
-      <label><span data-i18n="aisle"></span><input id="opl-aw" type="number" min="2.5" max="15" step="0.1" value="6.0"></label>
-      <label><span data-i18n="angleStep"></span><input id="opl-as" type="number" min="1" max="45" step="1" value="10"></label>
-    </div>
-    <label class="opl-check"><input id="opl-btb" type="checkbox" checked> <span data-i18n="btb"></span></label>
-    <label class="opl-check"><input id="opl-singlelane" type="checkbox"> <span data-i18n="oneway"></span></label>
-    <label class="opl-check"><input id="opl-fillempty" type="checkbox"> <span data-i18n="fillEmpty"></span></label>
-    <div class="opl-row">
-      <button id="opl-compute" data-i18n="compute"></button>
-      <button id="opl-clear" class="opl-danger" data-i18n="clear"></button>
-    </div>
+    `,
+    tools: `
     <div class="opl-row">
       <button id="opl-entry" class="opl-secondary" data-i18n="entryGate"></button>
       <button id="opl-exit" class="opl-secondary" data-i18n="exitGate"></button>
@@ -232,56 +224,34 @@
       <button id="opl-roadedit" class="opl-secondary" data-i18n="moveRoad"></button>
       <button id="opl-roaddelete" class="opl-danger" data-i18n="delRoad"></button>
     </div>
-    <div class="opl-result" id="opl-result" style="display:none"></div>
-    <div class="opl-status" id="opl-status"></div>
-  `;
+    `,
+    onInvalid(message) {
+      setStatus(message);
+      toast(message);
+    },
+    onChange() {
+      if (result) {
+        if (!aislesEdited && (mode === "road" || mode === "road-delete")) {
+          cancelDrag();
+          mode = "idle";
+          setInteractive(false);
+        }
+        clearComputedLayout();
+        setStatus(t("changed"));
+      } else if (mode === "addroad") redraw();
+    },
+  });
   document.body.appendChild(panel);
 
-  const $ = (id) => panel.querySelector(id);
   const statusEl = $("#opl-status");
   const resultEl = $("#opl-result");
   const scaleEl = $("#opl-scale");
   const setStatus = (txt) => (statusEl.textContent = txt);
 
-  const INPUT_SPECS = [
-    { selector: "#opl-sw", key: "stallWidthM", label: "stallW", min: 1.8, max: 4 },
-    { selector: "#opl-sd", key: "stallDepthM", label: "stallD", min: 3.5, max: 9 },
-    { selector: "#opl-aw", key: "aisleWidthM", label: "aisle", min: 2.5, max: 15 },
-    { selector: "#opl-as", key: "angleStepDeg", label: "angleStep", min: 1, max: 45 },
-  ];
-
-  // Sayısal seçenekler yalnız bu kapıdan geçer; parseFloat/fallback geçersiz
-  // (negatif, sonsuz veya aşırı küçük) girdileri motora sızdıramaz.
-  function readNumericInputs(reportInvalid) {
-    const values = {};
-    for (const spec of INPUT_SPECS) {
-      const input = $(spec.selector);
-      const value = Number(input.value);
-      const valid = Number.isFinite(value) && value >= spec.min && value <= spec.max;
-      input.setCustomValidity(valid ? "" : t("invalidNumber", t(spec.label), spec.min, spec.max));
-      if (!valid) {
-        if (reportInvalid) {
-          const message = t("invalidNumber", t(spec.label), spec.min, spec.max);
-          setStatus(message);
-          toast(message);
-          input.focus();
-        }
-        return null;
-      }
-      values[spec.key] = value;
-    }
-    return values;
-  }
-
-  // Tüm statik etiketleri seçili dile göre güncelle.
   function applyLang() {
-    panel.querySelectorAll("[data-i18n]").forEach((el) => {
-      el.textContent = t(el.getAttribute("data-i18n"));
-    });
-    const lb = $("#opl-lang");
-    if (lb) lb.textContent = lang === "en" ? "TR" : "EN";
+    localize(lang);
     updateScaleReadout();
-    if (result) renderResult();
+    if (result) renderResult(result);
   }
 
   function updateScaleReadout() {
@@ -365,12 +335,6 @@
     return Math.min(s1, s2) * mppFromCam(cam);
   }
 
-  function aisleLengthM(a) {
-    if (!cam) return 0;
-    const lPx = (dist(a[0], a[1]) + dist(a[3], a[2])) / 2;
-    return lPx * mppFromCam(cam);
-  }
-
   function classifyStalls(stallsPx, angleDeg, mpp, gatePts, options) {
     const n = stallsPx.length;
     const types = stallsPx.map(() => "standard");
@@ -444,31 +408,6 @@
     };
   }
 
-  function parkingCount() {
-    const classified = stallTypes.filter((type) => type !== "landscape").length;
-    return stallTypes.length === stallsLL.length ? classified : stallsLL.length;
-  }
-
-  function renderResult() {
-    if (!result) return;
-    const classification = result.classification || {};
-    const count = Number.isFinite(classification.totalParking) ? classification.totalParking : parkingCount();
-    const perCar = count ? (result.areaM2 / count).toFixed(1) : "—";
-    const warning = (result.warnings || []).map(localizeWarning).join(" ");
-    resultEl.innerHTML = t(
-      "result", count, classification.accessible || 0, classification.ev || 0, result.angleDeg,
-      (result.laneM != null ? result.laneM : 0).toFixed(1),
-      result.areaM2.toFixed(0), perCar, result.ms != null ? result.ms : "—", warning
-    );
-  }
-
-  function localizeWarning(warning) {
-    if (!warning || !warning.code) return t("warningUnknown");
-    if (warning.code === "DISCONNECTED_NETWORK_PRUNED") return t("warningDisconnected", warning.stalls || 0, warning.aisles || 0);
-    if (warning.code === "OUTSIDE_POLYGON_PRUNED") return t("warningOutside", warning.stalls || 0, warning.aisles || 0);
-    return t("warningUnknown");
-  }
-
   // Sürüş koridorunu (gri şerit + ölçü etiketi + tutamaçlar) çizer.
   function drawAisle(a, index) {
     ctx.beginPath();
@@ -506,7 +445,7 @@
     const angle = Math.atan2(dy, dx);
 
     // Oklar yalnızca yeterince uzun koridorlarda (kalabalığı önlemek için).
-    if (lenM > 9) {
+    if (lenM > 9 && len > 30) {
       const arrows = Math.max(1, Math.floor(len / 120));
       ctx.fillStyle = "rgba(255,235,120,0.78)";
       const reverse = (index % 2) === 1; // tek yönlü akış, komşuda ters
@@ -528,12 +467,12 @@
     }
 
     // Ölçü etiketi yalnızca uzun koridorlarda.
-    if (lenM > 12) {
-      const label = `${aisleWidthM(a).toFixed(1)} m`;
+    if (lenM > 12 && len > 56) {
+      const label = aisleWidthM(a).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " m";
       const lc = centroid(a);
       ctx.save();
       ctx.translate(lc.x, lc.y);
-      ctx.rotate(angle);
+      ctx.rotate(dx < 0 ? angle + Math.PI : angle);
       ctx.font = "700 10px -apple-system, Segoe UI, Roboto, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -715,7 +654,40 @@
     ctx.restore();
   }
 
+  const modes = {
+    draw: "#opl-draw", freehand: "#opl-freehand", addroad: "#opl-roadadd",
+    "gate-entry": "#opl-entry", "gate-exit": "#opl-exit",
+    road: "#opl-roadedit", "road-delete": "#opl-roaddelete",
+  };
+
+  let lastToolState;
+  function updateTools() {
+    const points = mode === "draw" ? polygonLL : mode === "addroad" ? roadPoints : null;
+    const state = [mode, !!cam, closed, !!aislesLL.length, points?.length].join("/");
+    if (state === lastToolState) return;
+    lastToolState = state;
+    $("#opl-point-tools").hidden = !points;
+    $("#opl-undo").disabled = !points?.length;
+    $("#opl-finish").disabled = !cam || !points || points.length < (mode === "draw" ? 3 : 2);
+    $("#opl-compute").disabled = !closed || !cam || mode === "addroad";
+    for (const [tool, id] of Object.entries(modes)) {
+      const button = $(id);
+      button.setAttribute("aria-pressed", String(tool === mode));
+      button.disabled = !cam || (tool.startsWith("road") ? !aislesLL.length :
+        tool !== "draw" && tool !== "freehand" && !closed);
+    }
+  }
+
+  function undoPoint() {
+    if (mode === "draw") polygonLL.pop();
+    else if (mode === "addroad") roadPoints.pop();
+    else return;
+    cursor = null;
+    redraw();
+  }
+
   function redraw() {
+    updateTools();
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     if (!cam) return;
     // Koridor merkez çizgilerini (uzun eksen) bir kez hesapla → bay'ların açık kenarı.
@@ -760,9 +732,7 @@
 	    if (mode === "addroad" && roadPoints.length) {
 	      const rp = roadPoints.map((ll) => ll2px(ll, cam));
 	      const ends = cursor ? rp.concat([cursor]) : rp;
-	      const singleLane = $("#opl-singlelane").checked;
-	      const numeric = readNumericInputs(false);
-	      const wM = singleLane ? 3.5 : (numeric && numeric.aisleWidthM);
+	      const wM = readOptions(false)?.aisleWidthM;
 	      if (!Number.isFinite(wM)) return;
 	      ctx.lineCap = "round"; ctx.lineJoin = "round";
 	      ctx.strokeStyle = "rgba(119,128,136,0.65)";
@@ -817,7 +787,7 @@
     stallsLL = [];
     stallTypes = [];
     // Elle düzenlenen yollar hesap girdisidir; geçersiz seçenek/sonuç yüzünden
-    // kaybolmaz. Otomatik üretilmiş eski koridorlar ise stale görünmesin.
+    // kaybolmaz. Otomatik oluşan koridorlar sonuçla birlikte temizlenir.
     if (!aislesEdited) aislesLL = [];
     result = null;
     resultEl.style.display = "none";
@@ -826,6 +796,7 @@
 
   function resetAll() {
     polygonLL = []; closed = false; stallsLL = []; stallTypes = []; aislesLL = []; gatesLL = []; result = null;
+    cursor = null; roadDrag = null; lastAngleDeg = 0;
     aislesEdited = false; roadPoints = []; freehandActive = false; freehandLastPx = null;
     dragDelta = { x: 0, y: 0 }; canvas.style.transform = "";
     resultEl.style.display = "none";
@@ -847,9 +818,10 @@
     redraw();
   }
   function startAddRoad() {
+    cursor = null;
     if (!cam) { toast(t("noScale")); return; }
     if (!closed || polygonLL.length < 3) { toast(t("needArea")); return; }
-    if (!readNumericInputs(true)) return;
+    if (!readOptions(true)) return;
     mode = "addroad";
     roadPoints = [];
     roadDrag = null;
@@ -858,11 +830,11 @@
     redraw();
   }
   function finishAddRoad() {
-    if (roadPoints.length < 2) { toast(t("roadNeed2")); roadPoints = []; mode = "idle"; setInteractive(false); redraw(); return; }
-    const numeric = readNumericInputs(true);
+    if (!cam) return;
+    if (roadPoints.length < 2) { toast(t("roadNeed2")); return; }
+    const numeric = readOptions(true);
     if (!numeric) return;
-    const singleLane = $("#opl-singlelane").checked;
-    const wM = singleLane ? 3.5 : numeric.aisleWidthM;
+    const wM = numeric.aisleWidthM;
     const halfPx = (wM / mppFromCam(cam)) / 2;
     // Her geçerli segmenti, genişliği koridor kadar olan bir dikdörtgen (quad) yap.
     const added = [];
@@ -893,7 +865,7 @@
     mode = "idle";
     setInteractive(false);
     setStatus(t("roadAdded"));
-    redraw();
+    clearComputedLayout();
   }
   function finishPolygon() {
     if (cam && polygonLL.length) {
@@ -956,40 +928,36 @@
     setStatus(t("gatePlaced", gateLabel(type)));
     mode = "idle";
     setInteractive(false);
-    redraw();
+    clearComputedLayout();
   }
-	  function compute() {
-	    if (!closed || polygonLL.length < 3) { toast(t("needArea")); return; }
-	    if (!cam) { toast(t("noScale")); return; }
-	    const numeric = readNumericInputs(true);
-	    if (!numeric) { clearComputedLayout(); return; }
-	    const singleLane = $("#opl-singlelane").checked;
-	    const aisleWidthM = singleLane ? 3.5 : numeric.aisleWidthM;
+  function compute() {
+    if (!closed || polygonLL.length < 3) { toast(t("needArea")); return; }
+    if (!cam) { toast(t("noScale")); return; }
+    const numeric = readOptions(true);
+    if (!numeric) { clearComputedLayout(); return; }
+    const aisleWidthM = numeric.aisleWidthM;
+    mode = "idle";
+    setInteractive(false);
 
-	    // --- ZOOM'DAN BAĞIMSIZ sabit referans ölçek ---
-	    // Hesabı her zaman aynı ölçekte yap; sonuç görüntü zoom'una göre değişmesin.
-	    const REF_ZOOM = 20;
-	    const REF = TILE * Math.pow(2, REF_ZOOM);
-	    const refLat = polygonLL[0].lat;
-	    const mppRef = (156543.03392 * Math.cos((refLat * Math.PI) / 180)) / Math.pow(2, REF_ZOOM);
-	    const o = project(polygonLL[0].lat, polygonLL[0].lng, REF); // yerel köken (global mercator px)
-	    const toL = (ll) => { const w = project(ll.lat, ll.lng, REF); return { x: w.x - o.x, y: w.y - o.y }; };
-	    const fromL = (p) => {
-	      const gx = p.x + o.x, gy = p.y + o.y;
-	      const lng = (gx / REF) * 360 - 180;
-	      const latRad = 2 * Math.atan(Math.exp(Math.PI * (1 - (2 * gy) / REF))) - Math.PI / 2;
-	      return { lat: (latRad * 180) / Math.PI, lng };
-	    };
+    // --- ZOOM'DAN BAĞIMSIZ sabit referans ölçek ---
+    // Hesabı her zaman aynı ölçekte yap; sonuç görüntü zoom'una göre değişmesin.
+    const REF_ZOOM = 20;
+    const REF = TILE * Math.pow(2, REF_ZOOM);
+    const refLat = polygonLL[0].lat;
+    const mppRef = (156543.03392 * Math.cos((refLat * Math.PI) / 180)) / Math.pow(2, REF_ZOOM);
+    const o = project(polygonLL[0].lat, polygonLL[0].lng, REF); // yerel köken (global mercator px)
+    const toL = (ll) => { const w = project(ll.lat, ll.lng, REF); return { x: w.x - o.x, y: w.y - o.y }; };
+    const fromL = (p) => {
+      const gx = p.x + o.x, gy = p.y + o.y;
+      const lng = (gx / REF) * 360 - 180;
+      const latRad = 2 * Math.atan(Math.exp(Math.PI * (1 - (2 * gy) / REF))) - Math.PI / 2;
+      return { lat: (latRad * 180) / Math.PI, lng };
+    };
 
-	    const opts = {
-	      stallWidthM: numeric.stallWidthM,
-	      stallDepthM: numeric.stallDepthM,
-	      aisleWidthM,
-	      angleStepDeg: numeric.angleStepDeg,
-	      gates: gatesLL.map((g) => ({ type: g.type, point: toL(g.ll) })),
-	      backToBack: $("#opl-btb").checked,
-	      fillEmpty: $("#opl-fillempty").checked,
-	    };
+    const opts = {
+      ...numeric,
+      gates: gatesLL.map((g) => ({ type: g.type, point: toL(g.ll) })),
+    };
     const polyRef = polygonLL.map(toL);
     const t0 = performance.now();
     let r;
@@ -1014,10 +982,8 @@
     const classification = classifyStalls(r.stalls, r.angleDeg, mppRef, opts.gates, opts);
     stallTypes = classification.types;
     aislesLL = r.aisles.map((a) => a.map(fromL));
-    const effectiveCount = parkingCount();
     const warnings = r.metadata && Array.isArray(r.metadata.warnings) ? r.metadata.warnings : [];
     result = {
-      count: effectiveCount,
       angleDeg: r.angleDeg,
       areaM2: r.areaM2,
       laneM: aisleWidthM,
@@ -1031,11 +997,10 @@
       regionAnglesDeg: r.metadata && r.metadata.regionAnglesDeg,
     };
     redraw();
-    resultEl.style.display = "block";
-    renderResult();
+    renderResult(result);
     const connected = result.connectivity && result.connectivity.connected === true;
-    const warningText = warnings.map(localizeWarning).join(" ");
-    setStatus(`${t(connected ? "computedConnected" : "computed")}${warningText ? ` ${warningText}` : ""}`);
+    setStatus(t(connected ? "computedConnected" : "computed"));
+    panel.scrollTop = panel.scrollHeight;
   }
 
   // ---- Canvas olayları (çizim) ----
@@ -1097,8 +1062,13 @@
       if (index < 0) return;
       aislesLL.splice(index, 1);
       aislesEdited = true;
-      setStatus(t("roadDeleted"));
-      redraw();
+      if (!aislesLL.length) {
+        mode = "idle";
+        aislesEdited = false;
+        setInteractive(false);
+      }
+      setStatus(t(aislesLL.length ? "roadDeleted" : "areaReady"));
+      clearComputedLayout();
       return;
     }
   });
@@ -1152,6 +1122,7 @@
 	      return;
 	    }
     if (mode !== "road" || !cam || !roadDrag || roadDrag.pointerId !== e.pointerId) return;
+    roadDrag.moved = true;
 	    if (roadDrag.type === "corner") {
 	      aislesLL[roadDrag.index] = roadDrag.original.map((ll, i) =>
 	        i === roadDrag.corner ? px2ll(e.clientX, e.clientY, cam) : ll
@@ -1177,6 +1148,7 @@
 	    redraw();
 	  });
   canvas.addEventListener("dblclick", () => {
+    if (!cam) return;
     if (mode === "draw") finishPolygon();
     else if (mode === "addroad") finishAddRoad();
   });
@@ -1188,35 +1160,51 @@
       return;
     }
     if (!roadDrag || roadDrag.pointerId !== e.pointerId) return;
+    const moved = roadDrag.moved;
     roadDrag = null;
-    aislesEdited = true; // yol elle taşındı → Hesapla'da sabit tut
+    canvas.style.cursor = "grab";
+    if (!moved) return;
+    aislesEdited = true;
+    clearComputedLayout();
     setStatus(t("roadMoved"));
-    canvas.style.cursor = mode === "road" ? "grab" : "default";
   });
-  canvas.addEventListener("pointercancel", () => {
+  function cancelDrag() {
+    if (roadDrag) aislesLL[roadDrag.index] = roadDrag.original;
     roadDrag = null;
+    if (freehandActive) polygonLL = [];
     freehandActive = false;
     canvas.style.cursor = mode === "road" ? "grab" : "default";
-  });
+  }
+  canvas.addEventListener("pointercancel", () => { cancelDrag(); redraw(); });
 
   // ---- Klavye ----
   window.addEventListener("keydown", (e) => {
-    if (mode === "draw" && e.key === "Enter") finishPolygon();
-    if (mode === "addroad" && e.key === "Enter") finishAddRoad();
-    if (e.key === "Escape" && mode !== "idle") {
+    if (!cam || mode === "idle" || e.defaultPrevented || e.isComposing ||
+        e.target.isContentEditable || e.target.closest?.("input, textarea, select")) return;
+    if (e.key === "Escape") {
+      cancelDrag();
+      if (!closed) polygonLL = [];
       mode = "idle";
-      roadDrag = null;
       roadPoints = [];
-      freehandActive = false;
       setInteractive(false);
       setStatus(t("editClosed"));
       redraw();
-    }
-  });
+    } else if (mode === "draw" || mode === "addroad") {
+      if (e.key === "Enter" && !e.target.closest?.("button")) {
+        if (mode === "draw") finishPolygon();
+        else finishAddRoad();
+      } else if (e.key === "Backspace" ||
+          ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z")) {
+        undoPoint();
+      } else return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   // ---- Canlı kaydırma (pan) için anlık offset ----
   window.addEventListener("pointerdown", (e) => {
-    if (mode !== "idle" || e.button !== 0 || panel.contains(e.target)) return;
+    if (!cam || mode !== "idle" || e.button !== 0 || panel.contains(e.target)) return;
     dragging = true;
     dragStart = { x: e.clientX, y: e.clientY };
   }, true);
@@ -1233,11 +1221,16 @@
     lang = lang === "en" ? "tr" : "en";
     try { localStorage.setItem("opl-lang", lang); } catch (e) {}
     applyLang();
-    setStatus(closed ? t("areaReady") : t("startHint"));
+    const prompt = { draw: "startVertices", freehand: "startFreehand", addroad: "startAddRoad",
+      road: "startMoveRoad", "road-delete": "startDelRoad" };
+    if (mode.startsWith("gate-")) setStatus(t("gatePrompt", gateLabel(mode.slice(5))));
+    else setStatus(t(prompt[mode] || (result ? "computed" : closed ? "areaReady" : "startHint")));
+    redraw();
   });
   $("#opl-draw").addEventListener("click", startDraw);
   $("#opl-freehand").addEventListener("click", startFreehand);
   $("#opl-roadadd").addEventListener("click", startAddRoad);
+  $("#opl-undo").addEventListener("click", undoPoint);
   $("#opl-finish").addEventListener("click", () => {
     if (mode === "addroad") finishAddRoad();
     else finishPolygon();
@@ -1250,12 +1243,15 @@
   $("#opl-roaddelete").addEventListener("click", startRoadDelete);
 
   // ---- Kamera takip döngüsü: URL değişince yeniden projeksiyonla ----
-  let warned3D = false;
   function tick() {
     const c = getCamera();
     if (c) {
       // 2B (harita veya uydu): konum okunabiliyor → projeksiyon geçerli
-      warned3D = false;
+      if (!cam) {
+        canvas.style.transform = "";
+        setInteractive(mode !== "idle");
+        setStatus(t(result ? "computed" : closed ? "areaReady" : "startHint"));
+      }
       if (!cam || c.lat !== cam.lat || c.lng !== cam.lng || c.zoom !== cam.zoom) {
         cam = c;
         dragDelta = { x: 0, y: 0 };
@@ -1264,11 +1260,17 @@
         updateScaleReadout();
         redraw();
       }
-    } else if ((polygonLL.length || stallsLL.length) && !warned3D) {
-      // 3B/eğik görünüm: düz projeksiyon hizalanamaz → son konumda dondur, silme
-      warned3D = true;
-      toast(t("view3D"));
-      setStatus(t("view3Dstatus"));
+    } else if (cam) {
+      // Eski kamera ölçeğiyle çizim yapılmasını engelle. 2B'ye dönünce tekrar çiz.
+      cancelDrag();
+      cam = null;
+      setInteractive(false);
+      updateScaleReadout();
+      redraw();
+      if (polygonLL.length) {
+        toast(t("view3D"));
+        setStatus(t("view3Dstatus"));
+      }
     }
     requestAnimationFrame(tick);
   }

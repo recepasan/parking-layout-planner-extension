@@ -1,53 +1,70 @@
-/* Otopark Yerleşim Planlayıcı — panel stilleri */
-#opl-panel {
+/* Otopark Yerleşim Planlayıcı */
+#opl-panel, #opl-toast {
   position: fixed;
-  top: 90px;
-  right: 12px;
-  width: 268px;
   z-index: 2147483647;
-  background: rgba(20, 22, 28, 0.95);
-  color: #f2f4f8;
-  font: 13px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-  padding: 12px;
-  -webkit-user-select: none;
+  margin: 0;
+  color: #f4f7fc;
+  background: #131f30;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  border: 1px solid #364459;
+  box-shadow: 0 8px 28px #0a122640;
+  text-align: left;
+  color-scheme: dark;
+  box-sizing: border-box;
+}
+#opl-panel {
+  top: 72px;
+  right: 12px;
+  left: auto;
+  bottom: auto;
+  width: min(318px, 100vw - 24px);
+  max-height: calc(100dvh - 84px);
+  border-radius: 15px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   user-select: none;
 }
-#opl-panel h1 {
-  font-size: 13px;
-  font-weight: 700;
-  margin: 0 0 8px;
-  letter-spacing: 0.2px;
-}
+#opl-panel * { box-sizing: border-box; }
+#opl-panel [hidden] { display: none !important; }
 #opl-panel .opl-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+  background: #192a40;
+  padding: 11px 12px;
+  z-index: 1;
 }
-#opl-panel .opl-head h1 { margin: 0; }
-#opl-panel .opl-lang {
-  flex: 0 0 auto;
-  width: auto;
-  padding: 3px 9px;
-  font-size: 11px;
-  font-weight: 700;
-  color: #fff;
-  background: #424a5a;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
+#opl-panel h1 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin: 0 auto 0 0;
+  font-family: inherit;
+  font-weight: 650;
+  font-size: 14px;
+  line-height: 1.25;
+  color: inherit;
 }
-#opl-panel .opl-lang:hover { filter: brightness(1.15); }
-#opl-panel .opl-scale {
-  font-size: 11px;
-  color: #9fb4d6;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 8px;
-  padding: 6px 8px;
+#opl-panel h1::before {
+  content: "P";
+  flex: 0 0 25px;
+  text-align: center;
+  line-height: 25px;
+  border-radius: 7px;
+  font-size: 17px;
+  font-weight: 750;
+  color: white;
+  background: #2468e8;
+}
+#opl-panel #opl-body { padding: 12px 14px; }
+#opl-panel .opl-scale, #opl-panel .opl-source {
+  color: #b9cbe3;
+  font-size: 11.5px;
   margin-bottom: 10px;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 #opl-panel .opl-row {
   display: flex;
@@ -56,136 +73,119 @@
 }
 #opl-panel button {
   flex: 1;
-  cursor: pointer;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 8px;
-  padding: 8px 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #fff;
-  background: #2b6fff;
+  padding: 8px 4px;
+  font: 600 12px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  color: white;
+  background: #285fd0;
   transition: filter 0.12s;
 }
-#opl-panel button:hover { filter: brightness(1.12); }
-#opl-panel button.opl-secondary { background: #424a5a; }
-#opl-panel button.opl-danger { background: #c0392b; }
+#opl-panel .opl-head button {
+  flex: 0 0 30px;
+  padding: 0;
+  height: 28px;
+  font-size: 11px;
+  background: #2c405c;
+}
+#opl-panel #opl-toggle { font-size: 18px; }
+#opl-panel button.opl-secondary { background: #2b3c54; }
+#opl-panel button.opl-danger { background: #452b37; color: #ffbec2; }
+#opl-panel button:hover:enabled { filter: brightness(1.2); }
+#opl-panel button[aria-pressed="true"] {
+  color: #fff;
+  border-color: #8ae4d9;
+  background: #136563;
+}
+#opl-panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  filter: saturate(0.55);
+}
+#opl-panel :is(input,button):focus-visible { outline: 2px solid #8ccaff; outline-offset: 2px; }
 #opl-panel .opl-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 12px 0;
 }
 #opl-panel label {
-  font-size: 10px;
-  color: #9fb4d6;
+  color: #c5d4e8;
+  font: inherit;
+  font-size: 11.5px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+  margin: 0;
 }
+#opl-panel input[type=number] {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  border: 1px solid #40536d;
+  border-radius: 7px;
+  background: #0e1827;
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 8px;
+}
+#opl-panel input[type=number]:disabled { color: #a0b2ca; background: #223044; }
+#opl-panel input[type=number]:is(:out-of-range, :user-invalid) { border-color: #ff8992; }
 #opl-panel label.opl-check {
   flex-direction: row;
   align-items: center;
-  gap: 6px;
-  margin: -2px 0 10px;
-  font-size: 11px;
-  color: #d8e2f0;
-}
-#opl-panel input {
-  width: 100%;
-  box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  color: #fff;
-  padding: 5px 6px;
+  gap: 8px;
+  margin: 8px 0;
+  cursor: pointer;
   font-size: 12px;
+  color: #deebfb;
 }
 #opl-panel .opl-check input {
-  width: auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #498dff;
 }
-#opl-panel .opl-result {
+#opl-panel .opl-check + .opl-row { margin-top: 14px; }
+#opl-panel .opl-actions {
+  border-top: 1px solid #304159;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+#opl-panel #opl-compute { flex: 2; padding: 10px 4px; font-size: 13px; }
+#opl-panel .opl-result, #opl-panel .opl-selected {
+  background: #1a3049;
+  border: 1px solid #335275;
+  border-radius: 9px;
+  padding: 9px 10px;
   font-size: 12px;
-  background: rgba(43, 111, 255, 0.16);
-  border: 1px solid rgba(43, 111, 255, 0.35);
-  border-radius: 8px;
-  padding: 8px;
-  margin-top: 4px;
-  line-height: 1.5;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
-#opl-panel .opl-result b { font-size: 16px; color: #7fb0ff; }
+#opl-panel .opl-result b { font-size: 20px; color: #85d9ff; }
 #opl-panel .opl-status {
-  font-size: 11px;
-  color: #c7d2e0;
-  margin-top: 8px;
-  min-height: 14px;
-}
-#opl-toast {
-  position: fixed;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2147483647;
-  background: rgba(20, 22, 28, 0.95);
-  color: #fff;
-  font: 13px -apple-system, "Segoe UI", Roboto, sans-serif;
-  padding: 10px 16px;
-  border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-  opacity: 0;
-  transition: opacity 0.2s;
-  pointer-events: none;
-}
-#opl-toast.opl-show { opacity: 1; }
-
-
-/* TKGM seçili-parsel adaptörü */
-#opl-panel.opl-tkgm {
-  top: 72px;
-  max-height: calc(100vh - 96px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-#opl-panel .opl-source {
-  margin: 8px 0;
-  padding: 6px 8px;
-  color: #b8c7db;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 8px;
-  font-size: 10px;
-  line-height: 1.4;
-}
-#opl-panel .opl-selected {
-  min-height: 30px;
-  margin: 0 0 10px;
-  padding: 7px 8px;
-  color: #e5edf8;
-  background: rgba(250, 204, 21, 0.1);
-  border: 1px solid rgba(250, 204, 21, 0.24);
-  border-radius: 8px;
-  font-size: 11px;
-  line-height: 1.4;
-  word-break: break-word;
+  font-size: 11.5px;
+  color: #bdcce2;
+  margin-top: 9px;
 }
 #opl-panel button.opl-wide {
   display: block;
   width: 100%;
   margin-bottom: 8px;
 }
-#opl-panel button:disabled {
-  cursor: not-allowed;
-  filter: grayscale(0.55);
-  opacity: 0.5;
-}
-
-#opl-panel[popover] {
-  left: auto;
-  bottom: auto;
-  margin: 0;
-  border: 0;
-}
-#opl-toast[popover] {
+#opl-toast {
   top: auto;
   right: auto;
-  margin: 0;
-  border: 0;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: 10px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
 }
+#opl-toast.opl-show { opacity: 1; }

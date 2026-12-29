@@ -35,6 +35,7 @@ Run the dependency-free regression suite with Node.js:
 
 ```sh
 node --check layout.js
+node --check panel.js
 node --check content.js
 node --check tkgm-geometry.js
 node --check tkgm-bridge.js
@@ -53,12 +54,15 @@ The suite covers the layout engine plus TKGM Polygon validation, hole/MultiPolyg
 
 ## Usage
 
+Use **−** to collapse the panel and **+** to reopen it. Changing dimensions, options, gates or roads clears the previous calculation. Recompute to see current capacity. The boundary, selected parcel and manually edited roads remain available.
+
 ### Google Maps
 
 1. Zoom to your site in **top-down (2D)** view.
 2. Draw the area:
    - **Vertices** — click corners; return to the start / double-click / Enter to close.
    - **Freehand** — hold and drag; release to close (oval/curved boundaries).
+   - Use **Undo point**, Backspace or Ctrl/Cmd+Z to remove the most recent vertex or road point. Esc cancels the current drawing or drag.
 3. *(Optional)* set **Entry Gate** / **Exit Gate** on the boundary.
 4. *(Optional)* adjust options or edit roads.
 5. **Compute Layout**.
@@ -80,8 +84,8 @@ TKGM v1 deliberately accepts only one simple `Polygon` exterior ring. `MultiPoly
 | Stall width / depth (m) | Bay dimensions (default 2.5 × 5.0 m; UI ranges 1.8–4.0 × 3.5–9.0 m). |
 | Aisle (m) | Drive-lane width (default 6.0 m; UI range 2.5–15.0 m). |
 | Angle step (°) | Orientation search granularity, 1–45° (smaller = finer/slower). |
-| Back-to-back double | Two rows share each aisle (double-loaded modules). |
-| One-way lane (3.5 m) | Narrower one-way drive lanes. |
+| Park on both sides of the aisle | Uncheck for single-sided rows. On a manually edited road the engine chooses the side that fits more spaces. |
+| One-way lane (3.5 m) | Locks the width at 3.5 m for newly generated roads. Uncheck to restore the previous value. |
 | Fill empty areas | Pack leftover regions (≥ one module wide) with extra rows. Off by default. |
 
 ## How it works
@@ -91,8 +95,9 @@ TKGM v1 deliberately accepts only one simple `Polygon` exterior ring. `MultiPoly
   1. tries the configured orientation grid **plus the longest actual parcel-edge directions**, then searches row phases; each aisle row is split into all maximal segments that fit the polygon, while single-loaded mode evaluates the upper/lower side independently instead of generating overlapping duplicate rows;
   2. also computes a **regional decomposition** (largest-rectangle partition, each region laid out with its own orientation/phase) and keeps whichever yields more stalls;
   3. optionally fills remaining empty rectangles;
-  4. adds perimeter stalls only where they directly abut an aisle;
+  4. in double-loaded mode, adds perimeter stalls only where they directly abut an aisle;
   5. verifies the aisle graph and retains the entry-gate component (or, without an entry, the component serving the most stalls), reporting a localized warning when disconnected components are pruned.
+- `panel.js` shares the controls, input validation and result formatting between adapters.
 - `content.js` handles the Google Maps overlay, drawing tools, projection, i18n and rendering.
 - `tkgm-bridge.js` runs in the page's MAIN world, observes only TKGM's own `map:drawParcelEntity` flow, and draws validated output in a separate Leaflet layer. `tkgm-content.js` validates the narrow message payload and runs the shared engine in the isolated extension world.
 
@@ -123,7 +128,9 @@ Google Maps üzerinde çizilen bir alanı veya **TKGM Parsel Sorgu'da seçilen p
 3. Google Maps için eklentinin **Ayrıntılar** bölümündeki **"Arama sayfası sonuçlarına erişime izin ver"** seçeneğini etkinleştir.
 4. `https://www.google.com/maps` veya `https://parselsorgu.tkgm.gov.tr/` sekmesini yenile.
 
-**Google Maps:** alanı çiz → isteğe bağlı kapı/yol/seçenekler → **Yerleşimi Hesapla**.
+**Google Maps:** alanı çiz → isteğe bağlı kapı/yol/seçenekler → **Yerleşimi Hesapla**. Köşeli çizimde ve yol eklerken son noktayı **Geri al**, Backspace veya Ctrl/Cmd+Z ile kaldırabilirsin. Esc ile çizimi veya sürüklemeyi iptal edebilirsin.
+
+**Her iki haritada** paneli **−** ile küçültüp **+** ile açabilirsin. Ayarları, kapıları veya yolları değiştirdiğinde önceki sonuç temizlenir. Çizdiğin sınır, seçili parsel ve elle düzenlediğin yollar korunur. Tek sıra için **Koridorun iki tarafına park** seçimini kaldır. **Tek yönlü yol** yeni yolların genişliğini 3,5 m olarak sabitler. Kapatınca önceki genişlik geri gelir.
 
 **TKGM:** resmi arayüzden parseli sorgula/seç → gerekirse **Seçili Parseli Kullan** → seçenekleri ayarla → **Yerleşimi Hesapla**. Birden fazla parsel görünüyorsa kullanmak istediğin parsele tıkla. Hesaplama yereldir; eklenti CBS API'sine doğrudan istek atmaz, toplu sorgu yapmaz ve geometriyi başka yere göndermez. İlk sürüm yalnız iç boşluğu olmayan tek `Polygon` kabul eder.
 

@@ -10,7 +10,7 @@
         "https://www.google.com/maps",
         "https://maps.google.com/*"
       ],
-      "js": ["layout.js", "content.js"],
+      "js": ["layout.js", "panel.js", "content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
     },
@@ -22,7 +22,7 @@
     },
     {
       "matches": ["https://parselsorgu.tkgm.gov.tr/*"],
-      "js": ["tkgm-geometry.js", "layout.js", "tkgm-content.js"],
+      "js": ["tkgm-geometry.js", "layout.js", "panel.js", "tkgm-content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
     }

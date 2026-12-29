@@ -202,6 +202,7 @@ function _sanitizeOptions(opts, includeAngle) {
   const src = opts && typeof opts === "object" ? opts : {};
   const defaults = { stallWidthM: 2.5, stallDepthM: 5.0, aisleWidthM: 6.0, angleStepDeg: 10 };
   const out = Object.assign({}, src);
+  delete out._servingAisle;
   for (const key of ["stallWidthM", "stallDepthM", "aisleWidthM"]) {
     const value = src[key] === undefined ? defaults[key] : Number(src[key]);
     if (!Number.isFinite(value) || value <= 0 || value > 1000) return null;
@@ -269,8 +270,30 @@ function _rectCorners(x0, y0, x1, y1) {
   ];
 }
 
-function _rectInsidePoly(x0, y0, x1, y1, poly) {
-  return _quadInsidePoly(_rectCorners(x0, y0, x1, y1), poly);
+// Tarama sırasında yalnız eksenlere paralel dikdörtgenler denenir.
+// Basit bir poligonda merkez içerideyse ve hiçbir sınır kenarı dikdörtgenin
+// açık içinden geçmiyorsa tamamı içeridedir. Girintileri kaçırmamak için
+// köşe testi yerine kenarları dikdörtgenin x aralığına kırpıp y'yi sına.
+// Sonuç yine _finalizeLayout içinde genel dörtgen testiyle doğrulanır.
+function _rectInsidePoly(x0, y0, x1, y1, poly, eps) {
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  x0 += eps; y0 += eps; x1 -= eps; y1 -= eps;
+  if (x0 >= x1 || y0 >= y1) return false;
+
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[j], b = poly[i];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if ((a.y > cy) !== (b.y > cy) && cx < a.x + (cy - a.y) * dx / dy) inside = !inside;
+    if (Math.max(a.x, b.x) <= x0 || Math.min(a.x, b.x) >= x1 ||
+        Math.max(a.y, b.y) <= y0 || Math.min(a.y, b.y) >= y1) continue;
+    if (dx === 0 || dy === 0) return false;
+    const t0 = Math.max(0, ((dx > 0 ? x0 : x1) - a.x) / dx);
+    const t1 = Math.min(1, ((dx > 0 ? x1 : x0) - a.x) / dx);
+    const ya = a.y + t0 * dy, yb = a.y + t1 * dy;
+    if (Math.min(ya, yb) < y1 && Math.max(ya, yb) > y0) return false;
+  }
+  return inside;
 }
 
 function _distancePointToRect(pt, rect) {
@@ -316,6 +339,7 @@ function _layoutSingle(polygon, mpp, opts) {
   const c = { x: cx, y: cy };
 
   function bayBlockedByGate(bay, rgates) {
+    if (!rgates.length) return false;
     const s = baySize(bay);
     const quad = bay.corners || _rectCorners(bay.x, bay.y, bay.x + s.w, bay.y + s.h);
     return rgates.some((gate) => _pointToQuadDistance(gate.point, quad) < gateClearance);
@@ -339,15 +363,15 @@ function _layoutSingle(polygon, mpp, opts) {
     };
     for (let x = minX - offX; x + sw <= maxX + eps; x += sw) {
       _spend(budget);
-      if (!_rectInsidePoly(x, aisleY, x + sw, aisleY + aw, rpoly)) { close(); continue; }
+      if (!_rectInsidePoly(x, aisleY, x + sw, aisleY + aw, rpoly, eps)) { close(); continue; }
       if (!run) run = { x0: x, lastX: x, y0: aisleY, y1: aisleY + aw, bays: [] };
       run.lastX = x;
       const lower = { x, y: aisleY - sd };
       const upper = { x, y: aisleY + aw };
       if ((backToBack || singleSide === "lower") &&
-          _rectInsidePoly(x, aisleY - sd, x + sw, aisleY, rpoly) && !bayBlockedByGate(lower, rgates)) run.bays.push(lower);
+          _rectInsidePoly(x, aisleY - sd, x + sw, aisleY, rpoly, eps) && !bayBlockedByGate(lower, rgates)) run.bays.push(lower);
       if ((backToBack || singleSide === "upper") &&
-          _rectInsidePoly(x, aisleY + aw, x + sw, aisleY + aw + sd, rpoly) && !bayBlockedByGate(upper, rgates)) run.bays.push(upper);
+          _rectInsidePoly(x, aisleY + aw, x + sw, aisleY + aw + sd, rpoly, eps) && !bayBlockedByGate(upper, rgates)) run.bays.push(upper);
     }
     close();
     return segs;
@@ -366,7 +390,7 @@ function _layoutSingle(polygon, mpp, opts) {
     };
     for (let y = minY; y + step <= maxY + eps; y += step) {
       _spend(budget);
-      if (!_rectInsidePoly(xc, y, xc + aw, y + step, rpoly)) { close(); continue; }
+      if (!_rectInsidePoly(xc, y, xc + aw, y + step, rpoly, eps)) { close(); continue; }
       if (y0 === null) y0 = y;
       lastY = y;
     }
@@ -469,16 +493,24 @@ function _layoutSingle(polygon, mpp, opts) {
 
     const connRects = chosen.map((v) => ({ x: v.x0, y: v.y0, w: v.x1 - v.x0, h: v.y1 - v.y0 }));
     const bays = [];
-    for (const h of hsegs) {
+    const served = new Array(hsegs.length).fill(0);
+    let largestGroup = 0;
+    for (const [index, h] of hsegs.entries()) {
+      const root = find(index);
       for (const b of h.bays) {
         if (connRects.some((cr) => _rectsOverlap({ x: b.x, y: b.y, w: sw, h: sd }, cr))) continue;
+        if (!backToBack) b.aisleIndex = index;
+        largestGroup = Math.max(largestGroup, ++served[root]);
         bays.push(b);
       }
     }
     const aisles = hsegs
       .map((h) => ({ x0: h.x0, y0: h.y0, x1: h.x1, y1: h.y1 }))
       .concat(chosen.map((v) => ({ x0: v.x0, y0: v.y0, x1: v.x1, y1: v.y1 })));
-    return { count: bays.length, bays, aisles };
+    // Bağlantısız kısa koridorlar ham skoru şişirebilir.
+    // Giriş yoksa finalde kalacak en büyük bağlı grubun kapasitesini karşılaştır.
+    const scoreCount = rgates.some((gate) => gate.type === "entry") ? bays.length : largestGroup;
+    return { count: bays.length, scoreCount, bays, aisles };
   }
 
   function rotatedLayout(layout, ang) {
@@ -492,6 +524,9 @@ function _layoutSingle(polygon, mpp, opts) {
       const cs = _rectCorners(a.x0, a.y0, a.x1, a.y1);
       return cs.map((p) => _rotate(p, ang, c));
     });
+    if (!backToBack) {
+      stalls.forEach((stall, i) => opts._servingAisle.set(stall, aisles[layout.bays[i].aisleIndex]));
+    }
     return { stalls, aisles };
   }
 
@@ -606,7 +641,7 @@ function _layoutSingle(polygon, mpp, opts) {
       }
       gatePenalty += bestDist;
     }
-    return layout.count * 100000 - aisleLength - gatePenalty * 250;
+    return layout.scoreCount * 100000 - aisleLength - gatePenalty * 250;
   }
 
   // Açı + koridor fazı (startY) + x-fazı taraması. Düzenli açı adımına
@@ -665,7 +700,8 @@ function _layoutSingle(polygon, mpp, opts) {
   }
 
   if (!best) return null;
-  const final = addPerimeterBays(best.base, best.rpoly, best.rgates, best.offX);
+  // Çevreye ikinci bir sıra eklemek tek taraflı seçimi geçersiz kılar.
+  const final = backToBack ? addPerimeterBays(best.base, best.rpoly, best.rgates, best.offX) : best.base;
   const { stalls, aisles } = rotatedLayout(final, best.ang);
 
   const areaM2 = _polyAreaPx(polygon) * mpp * mpp;
@@ -797,6 +833,10 @@ function computeBestLayout(polygon, mpp, opts) {
   if (!polygon || !opts || !Number.isFinite(mpp) || mpp <= 0 || mpp > 1000000) return null;
   Object.defineProperty(opts, "_budget", { value: _newBudget(), enumerable: false });
 
+  // Tek taraflı dizilimde iki paralel yolun arasındaki park sırası
+  // yalnız üretildiği yola aittir. Bölge kırpıldığında diğer yola taşınmaz.
+  if (!opts.backToBack) Object.defineProperty(opts, "_servingAisle", { value: new WeakMap() });
+
   const areaM2 = _polyAreaPx(polygon) * mpp * mpp;
   const finalizeCandidate = (raw, strategy) => {
     if (!raw || !raw.stalls || !raw.stalls.length || !raw.aisles || !raw.aisles.length) return null;
@@ -847,7 +887,7 @@ function computeBestLayout(polygon, mpp, opts) {
         opts,
         metadata: { strategy: selected.metadata.strategy, regionAnglesDeg },
       }, polygon, mpp, opts);
-      if (finalized && finalized.count >= beforeFill.count) {
+      if (finalized && finalized.count > beforeFill.count) {
         const priorWarnings = beforeFill.metadata.warnings || [];
         const newWarnings = finalized.metadata.warnings || [];
         finalized.metadata.warnings = priorWarnings.concat(newWarnings);
@@ -910,8 +950,8 @@ function _fillEmpty(polygon, mpp, opts, layout) {
   const aisles = layout.aisles.slice();
   const quads = stalls.concat(aisles).slice();
   const regionAnglesDeg = (layout.regionAnglesDeg || []).slice();
-  const ov = (q) => {
-    for (const existing of quads) {
+  const ov = (q, obstacles) => {
+    for (const existing of obstacles) {
       _spend(budget);
       if (_convexQuadsOverlap(q, existing)) return true;
     }
@@ -938,7 +978,7 @@ function _fillEmpty(polygon, mpp, opts, layout) {
     let accepted = 0;
     for (const st of sub.stalls) {
       _spend(budget, polygon.length);
-      if (_bayInside(st, polygon) && !ov(st)) {
+      if (_bayInside(st, polygon) && !ov(st, quads)) {
         stalls.push(st);
         quads.push(st);
         accepted++;
@@ -946,7 +986,8 @@ function _fillEmpty(polygon, mpp, opts, layout) {
     }
     for (const al of sub.aisles) {
       _spend(budget, polygon.length);
-      if (_quadInsidePoly(al, polygon) && !ov(al)) {
+      // Yeni yollar bağlantı kurmak için mevcut yollarla kesişebilir.
+      if (_quadInsidePoly(al, polygon) && !ov(al, stalls)) {
         aisles.push(al);
         quads.push(al);
       }
@@ -1023,10 +1064,12 @@ function _finalizeLayout(layout, polygon, mpp, opts) {
   const accessEps = Math.max(1e-6, 0.15 / mpp);
   for (let s = 0; s < stalls.length; s++) {
     _spend(budget);
+    const serving = opts._servingAisle?.get(stalls[s]);
     const sb = _bboxOfPoints(stalls[s]);
     let best = -1, bestDist = Infinity;
     for (let i = 0; i < n; i++) {
       _spend(budget);
+      if (serving && serving !== aisles[i]) continue;
       const ab = bounds[i];
       if (sb.x > ab.x + ab.w + accessEps || ab.x > sb.x + sb.w + accessEps ||
           sb.y > ab.y + ab.h + accessEps || ab.y > sb.y + sb.h + accessEps) continue;
@@ -1135,12 +1178,12 @@ function fillBaysForAisles(polygon, mpp, opts, aisleQuads) {
   const sw = opts.stallWidthM * pxPerM;
   const sd = opts.stallDepthM * pxPerM;
   const gates = opts.gates;
+  Object.defineProperty(opts, "_budget", { value: _newBudget() });
   const gateClearance = Math.max(opts.aisleWidthM * pxPerM * 1.35, sd * 1.1);
 
   const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const N = (v) => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
   const bays = [];
-  const budget = _newBudget();
+  const budget = opts._budget;
 
   try {
     for (const q of aisleQuads) {
@@ -1148,33 +1191,37 @@ function fillBaysForAisles(polygon, mpp, opts, aisleQuads) {
         x: (q[0].x + q[1].x + q[2].x + q[3].x) / 4,
         y: (q[0].y + q[1].y + q[2].y + q[3].y) / 4,
       };
-      const edges = [[0, 1], [1, 2], [2, 3], [3, 0]]
-        .map(([i, j]) => ({ a: q[i], b: q[j], len: D(q[i], q[j]) }))
-        .sort((p, r) => r.len - p.len)
-        .slice(0, 2); // en uzun iki kenar = koridorun uzun yüzleri
-
-      for (const e of edges) {
-        if (e.len < sw) continue;
-        const u = N({ x: e.b.x - e.a.x, y: e.b.y - e.a.y });
-        const mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
-        const n = N({ x: mid.x - center.x, y: mid.y - center.y }); // dışa doğru normal
-
-        for (let t = 0; t + sw <= e.len + 0.01; t += sw) {
+      // Karşılıklı iki uzun yüzü seç. Köşesi taşınan yamuk koridorda
+      // merkezden orta noktaya giden doğru kenara dik olmayabilir.
+      const first = D(q[0], q[1]) + D(q[2], q[3]) >= D(q[1], q[2]) + D(q[3], q[0]) ? 0 : 1;
+      const eps = _geomEps(q);
+      let bestSide = [];
+      for (const i of [first, first + 2]) {
+        const a = q[i], b = q[(i + 1) % 4];
+        const len = D(a, b);
+        const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+        const sign = _cross(a, b, center) > 0 ? 1 : -1;
+        const n = { x: sign * u.y, y: -sign * u.x };
+        const side = [];
+        for (let t = 0; t + sw <= len + eps; t += sw) {
           _spend(budget);
-          const p0 = { x: e.a.x + u.x * t, y: e.a.y + u.y * t };
-          const p1 = { x: e.a.x + u.x * (t + sw), y: e.a.y + u.y * (t + sw) };
+          const p0 = { x: a.x + u.x * t, y: a.y + u.y * t };
+          const p1 = { x: a.x + u.x * (t + sw), y: a.y + u.y * (t + sw) };
           const p2 = { x: p1.x + n.x * sd, y: p1.y + n.y * sd };
           const p3 = { x: p0.x + n.x * sd, y: p0.y + n.y * sd };
           const corners = [p0, p1, p2, p3];
           _spend(budget, aisleQuads.length + bays.length);
-          if (bays.length >= _LAYOUT_LIMITS.maxStalls) return null;
+          if (bays.length + side.length >= _LAYOUT_LIMITS.maxStalls) return null;
           if (!_quadInsidePoly(corners, polygon)) continue;
           if (gates.some((g) => _pointToQuadDistance(g.point, corners) < gateClearance)) continue;
           if (aisleQuads.some((road) => _convexQuadsOverlap(corners, road))) continue;
           if (bays.some((ex) => _convexQuadsOverlap(corners, ex))) continue;
-          bays.push(corners);
+          side.push(corners);
         }
+        if (opts.backToBack) bays.push(...side);
+        else if (side.length > bestSide.length) bestSide = side;
       }
+      if (!opts.backToBack) bays.push(...bestSide);
     }
   } catch (e) {
     return null;
