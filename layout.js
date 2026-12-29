@@ -9,6 +9,10 @@ const _LAYOUT_LIMITS = Object.freeze({
   maxStalls: 20000,
 });
 
+// Eğik sınırdaki adayın sırası ve o sıradaki konumu. Dörtgenler bölge
+// birleştirme ve doldurma sırasında aynı nesne olarak korunur.
+const _obliqueSlots = new WeakMap();
+
 function _finitePoint(p) {
   return p && Number.isFinite(p.x) && Number.isFinite(p.y);
 }
@@ -515,7 +519,14 @@ function _layoutSingle(polygon, mpp, opts) {
 
   function rotatedLayout(layout, ang) {
     const stalls = layout.bays.map((b) => {
-      if (b.corners) return b.corners.map((p) => _rotate(p, ang, c));
+      if (b.corners) {
+        const stall = b.corners.map((p) => _rotate(p, ang, c));
+        if (b.row) {
+          b.row[b.slot] = stall;
+          _obliqueSlots.set(stall, { row: b.row, slot: b.slot });
+        }
+        return stall;
+      }
       const s = baySize(b);
       const cs = _rectCorners(b.x, b.y, b.x + s.w, b.y + s.h);
       return cs.map((p) => _rotate(p, ang, c));
@@ -568,10 +579,10 @@ function _layoutSingle(polygon, mpp, opts) {
     return { x: x / corners.length, y: y / corners.length };
   }
 
-  function addPerimeterBays(layout, rpoly, rgates, offX) {
+  function addPerimeterBays(layout, rpoly, rgates) {
     const bays = [];
-    const innerBays = layout.bays.slice();
-    const bounds = _polyBounds(rpoly);
+    const oblique = [];
+    const eps = _geomEps(rpoly);
     // Eğik kenarlar dahil yeterince uzun tüm kenarlara çevre bayı dene.
     const minEdgeLen = sw * 4;
     const nearAnyAisle = (point, threshold) => {
@@ -607,7 +618,9 @@ function _layoutSingle(polygon, mpp, opts) {
       const edgeProbe = { x: mid.x + inward.x * (sd + aw * 0.5), y: mid.y + inward.y * (sd + aw * 0.5) };
       if (!nearAnyAisle(edgeProbe, len / 2 + aw)) continue;
 
-      for (let t = 0; t + sw <= len; t += sw) {
+      // Açı, haritaya göre değil bu bölgenin park eksenlerine göredir.
+      const row = Math.min(Math.abs(dx), Math.abs(dy)) > eps ? [] : null;
+      for (let t = 0, slot = 0; t + sw <= len; t += sw, slot++) {
         _spend(budget);
         const p0 = { x: a.x + ux * t, y: a.y + uy * t };
         const p1 = { x: a.x + ux * (t + sw), y: a.y + uy * (t + sw) };
@@ -618,10 +631,13 @@ function _layoutSingle(polygon, mpp, opts) {
         const innerMid = { x: (p2.x + p3.x) / 2, y: (p2.y + p3.y) / 2 };
         const probe = { x: innerMid.x + inward.x * (aw * 0.05), y: innerMid.y + inward.y * (aw * 0.05) };
         if (!nearAnyAisle(probe, aw * 0.15)) continue;
-        addBayIfClear(bays, layout.aisles, { corners: [p0, p1, p2, p3] }, rpoly, rgates);
+        const corners = [p0, p1, p2, p3];
+        if (row) oblique.push({ corners, row, slot });
+        else addBayIfClear(bays, layout.aisles, { corners }, rpoly, rgates);
       }
     }
-    for (const bay of innerBays) {
+    // Eğik cepler ana sıraya ait bir yeri kapatmasın.
+    for (const bay of layout.bays.concat(oblique)) {
       _spend(budget);
       addBayIfClear(bays, layout.aisles, bay, rpoly, rgates);
     }
@@ -692,7 +708,7 @@ function _layoutSingle(polygon, mpp, opts) {
           if (!base.count) continue;
           const score = scoreLayout(base, rgates);
           if (!best || score > best.score) {
-            best = { score, ang, aDeg, rpoly, rgates, offX, base };
+            best = { score, ang, aDeg, rpoly, rgates, base };
           }
         }
       }
@@ -701,7 +717,7 @@ function _layoutSingle(polygon, mpp, opts) {
 
   if (!best) return null;
   // Çevreye ikinci bir sıra eklemek tek taraflı seçimi geçersiz kılar.
-  const final = backToBack ? addPerimeterBays(best.base, best.rpoly, best.rgates, best.offX) : best.base;
+  const final = backToBack ? addPerimeterBays(best.base, best.rpoly, best.rgates) : best.base;
   const { stalls, aisles } = rotatedLayout(final, best.ang);
 
   const areaM2 = _polyAreaPx(polygon) * mpp * mpp;
@@ -1060,7 +1076,7 @@ function _finalizeLayout(layout, polygon, mpp, opts) {
   const roots = [];
   for (let i = 0; i < n; i++) roots.push(find(i));
   const attachment = new Array(stalls.length).fill(-1);
-  const stallCounts = new Map();
+  const obliqueRoots = new Map();
   const accessEps = Math.max(1e-6, 0.15 / mpp);
   for (let s = 0; s < stalls.length; s++) {
     _spend(budget);
@@ -1078,9 +1094,27 @@ function _finalizeLayout(layout, polygon, mpp, opts) {
     }
     if (best >= 0 && bestDist <= accessEps) {
       attachment[s] = best;
-      const root = roots[best];
-      stallCounts.set(root, (stallCounts.get(root) || 0) + 1);
+      if (_obliqueSlots.has(stalls[s])) obliqueRoots.set(stalls[s], roots[best]);
     }
+  }
+
+  // Kırpma veya yol kontrolü komşuyu elemiş olabilir. Yalnız aynı
+  // kenarda bitişik ve aynı yol ağına bağlı eğik cepleri birlikte say.
+  const stallCounts = new Map();
+  let isolated = 0;
+  for (let s = 0; s < stalls.length; s++) {
+    if (attachment[s] < 0) continue;
+    const root = roots[attachment[s]];
+    const position = _obliqueSlots.get(stalls[s]);
+    if (position) {
+      const { row, slot } = position;
+      if (obliqueRoots.get(row[slot - 1]) !== root && obliqueRoots.get(row[slot + 1]) !== root) {
+        attachment[s] = -1;
+        isolated++;
+        continue;
+      }
+    }
+    stallCounts.set(root, (stallCounts.get(root) || 0) + 1);
   }
 
   const componentRoots = Array.from(new Set(roots));
@@ -1137,7 +1171,7 @@ function _finalizeLayout(layout, polygon, mpp, opts) {
     };
   }
   const prunedAisles = oldAisles - aisles.length;
-  const prunedStalls = oldStalls - stalls.length;
+  const prunedStalls = oldStalls - stalls.length - isolated;
   if (prunedAisles || prunedStalls) warnings.push({
     code: "DISCONNECTED_NETWORK_PRUNED",
     aisles: prunedAisles,
@@ -1157,6 +1191,20 @@ function _finalizeLayout(layout, polygon, mpp, opts) {
   };
   if (gateAccess) connectivity.gateAccess = gateAccess;
   const metadata = Object.assign({}, layout.metadata || {}, { warnings, connectivity });
+  // Her bölgenin cepleri giriş dizisinde art arda gelir. Elenen cepleri
+  // bölge sayılarından da çıkar ki doldurma adımı doğru sayıyla başlasın.
+  if (metadata.regionAnglesDeg?.length && stalls.length !== inputStalls.length) {
+    const retained = new Set(stalls);
+    let offset = 0;
+    metadata.regionAnglesDeg = metadata.regionAnglesDeg.map((region) => {
+      const end = offset + region.stalls;
+      let count = 0;
+      for (; offset < end; offset++) {
+        if (retained.has(inputStalls[offset])) count++;
+      }
+      return { angleDeg: region.angleDeg, stalls: count };
+    }).filter((region) => region.stalls > 0);
+  }
   return Object.assign({}, layout, { count: stalls.length, stalls, aisles, metadata });
 }
 

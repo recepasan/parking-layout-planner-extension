@@ -422,3 +422,40 @@ test('edited trapezoidal aisles produce rectangular stalls at the requested dept
     assert.ok(Math.abs((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) < 1e-8);
   }
 });
+
+test('a lone oblique perimeter stall is dropped even after road access is checked', () => {
+  const parcel = [
+    { x: 0, y: 0 }, { x: 30, y: 0 }, { x: 50, y: 25 },
+    { x: 50, y: 45 }, { x: 0, y: 45 },
+  ];
+  for (const rotation of [0, 23.45, 66.55]) {
+    const polygon = rotatePolygon(parcel, rotation, { x: 0, y: 0 });
+    for (const fillEmpty of [false, true]) {
+      const layout = computeBestLayout(polygon, 1, { ...OPTIONS, angleStepDeg: 10, fillEmpty });
+      finiteLayout(layout);
+      assert.ok(layout.count >= 71);
+      assert.equal(layout.metadata.regionAnglesDeg.reduce((sum, r) => sum + r.stalls, 0), layout.count);
+      assertAllQuadsInside(layout, polygon);
+      // Measure relative to the row, not the map. A whole rotated row is valid.
+      const angle = rotation * Math.PI / 180;
+      for (const [a, b] of layout.stalls) {
+        const bearing = Math.atan2(b.y - a.y, b.x - a.x);
+        assert.ok(Math.abs(Math.sin(2 * (bearing - angle))) < 1e-7,
+          'one stall diverges from the parcel grid');
+      }
+    }
+  }
+});
+
+test('regular bays take precedence over competing oblique perimeter candidates', () => {
+  const polygon = [
+    { x: 0, y: 0 }, { x: 30, y: 0 }, { x: 50, y: 5 },
+    { x: 50, y: 35 }, { x: 0, y: 35 },
+  ];
+  const layout = computeBestLayout(polygon, 1, { ...OPTIONS, angleStepDeg: 45 });
+  finiteLayout(layout);
+  assert.equal(layout.count, 65);
+  assert.ok(layout.stalls.every(([a, b]) => Math.abs(a.y - b.y) < 1e-8));
+  assert.equal(layout.metadata.connectivity.retainedStalls, layout.count);
+  assertAllQuadsInside(layout, polygon);
+});
